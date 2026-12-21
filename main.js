@@ -162,7 +162,7 @@ function renderActive(inventory) {
     <section class="live-list"><div class="list-head"><h3>Colis de cet inventaire</h3><span>${stats.reads}</span></div>
       ${inventory.parcels.length ? `<ol>${[...inventory.parcels].reverse().map(parcel => `<li><div><b>${escapeHTML(parcel.code)}</b><small>${formatDate(parcel.date, true)}</small></div><div class="parcel-tools">${parcel.duplicate ? '<span class="dup-tag">DOUBLON</span>' : ''}<button class="remove-parcel" data-remove-parcel="${parcel.id}" aria-label="Retirer ${escapeHTML(parcel.code)}">×</button></div></li>`).join('')}</ol>` : `<div class="empty-live"><span class="empty-live-icon">▥</span><b>Prêt pour le premier colis</b><small>Le numéro apparaîtra ici après son scan.</small></div>`}
     </section>
-    <footer class="actions"><button class="secondary-button" id="finish" ${stats.reads ? '' : 'disabled'}>Terminer l’inventaire</button><p class="footnote">Les lectures et leurs heures sont conservées dans le rapport Excel.</p></footer>
+    <footer class="actions finish-sticky"><button class="primary-button finish-button" id="finish" ${stats.reads ? '' : 'disabled'}>Fin de scan</button><p class="footnote">Cela enregistre l’inventaire et ouvre son rapport à l’accueil.</p></footer>
   </main>`;
 
   document.querySelector('#pause').addEventListener('click', () => { screen = 'home'; render(); showToast('Inventaire mis en pause. Tu pourras le reprendre.'); });
@@ -187,7 +187,7 @@ function openModal(title, description, fields, onContinue) {
   return root;
 }
 function openNewInventory() {
-  const fields = `<label class="field">DSP Name<input id="dsp" class="input" placeholder="Ex. Eco Move" autocomplete="organization" maxlength="80"></label><label class="field">XPT / dépôt<input id="site" class="input" placeholder="Ex. XPT 67" maxlength="80"></label>`;
+  const fields = `<label class="field">DSP Name<input id="dsp" class="input" placeholder="Cainiao" autocomplete="organization" maxlength="80"></label><label class="field">XPT / dépôt<input id="site" class="input" placeholder="XPT 000" maxlength="80"></label>`;
   const modal = openModal('Nouvel inventaire', 'Saisis le DSP et le XPT du dépôt. La date et l’heure de début seront ajoutées automatiquement.', fields, root => {
     const dsp = root.querySelector('#dsp').value.trim();
     const site = root.querySelector('#site').value.trim();
@@ -228,6 +228,8 @@ async function addCode(inventory, raw) {
   const parcel = { id: makeId(), code, date: new Date().toISOString(), duplicate: confirmedDuplicate };
   inventory.parcels.push(parcel);
   if (!save()) { inventory.parcels.pop(); return; }
+  const cameraFinish = document.querySelector('#camera-finish');
+  if (cameraFinish) cameraFinish.disabled = false;
   if (!confirmedDuplicate) playSuccess();
   render();
   showToast(confirmedDuplicate ? 'Doublon ajouté et marqué dans le relevé.' : 'Colis ajouté à l’inventaire.');
@@ -243,7 +245,8 @@ function removeParcel(inventory, parcelId) {
 }
 function finishInventory(inventory) {
   const stats = getStats(inventory);
-  if (!confirm(`Terminer l’inventaire de ${inventory.site} - ${inventory.dsp} ?\n${stats.unique} colis uniques · ${stats.reads} lectures.`)) return;
+  if (!confirm(`Fin de scan pour ${inventory.site} - ${inventory.dsp} ?\n${stats.unique} colis uniques · ${stats.reads} lectures. L’inventaire sera enregistré.`)) return;
+  closeCamera();
   inventory.status = 'done'; inventory.finishedAt = new Date().toISOString();
   if (!save()) { inventory.status = 'active'; return; }
   activeId = ''; screen = 'home'; persistActive(); render();
@@ -282,9 +285,10 @@ function openCamera() {
   unlockSound(); closeCamera(); scanLocked = false; lastCode = '';
   const root = document.createElement('section');
   root.className = 'camera-overlay';
-  root.innerHTML = `<header class="camera-head"><button class="back" id="camera-close" aria-label="Fermer le scanner">‹</button><div><b>SCANNER L’INVENTAIRE</b><small>QR code et Code 128</small></div><span class="spacer"></span></header><div class="camera-view"><video autoplay muted playsinline id="video"></video><div class="camera-message" id="camera-message">Démarrage de la caméra…</div><button class="torch" id="torch" aria-label="Allumer la torche">☼</button></div><div class="camera-bottom"><button id="test-sound">♪ Tester le son</button><span>Un bip confirme chaque nouveau colis</span></div>`;
+  root.innerHTML = `<header class="camera-head"><button class="back" id="camera-close" aria-label="Fermer le scanner">‹</button><div><b>SCANNER L’INVENTAIRE</b><small>QR code et Code 128</small></div><span class="spacer"></span></header><div class="camera-view"><video autoplay muted playsinline id="video"></video><div class="camera-message" id="camera-message">Démarrage de la caméra…</div><button class="torch" id="torch" aria-label="Allumer la torche">☼</button></div><div class="camera-bottom"><div class="sound-hint"><button id="test-sound">♪ Tester le son</button><span>Un bip confirme chaque nouveau colis</span></div><button id="camera-finish" class="camera-finish" ${activeInventory()?.parcels.length ? '' : 'disabled'}>Fin de scan</button></div>`;
   document.body.append(root);
   root.querySelector('#camera-close').addEventListener('click', closeCamera);
+  root.querySelector('#camera-finish').addEventListener('click', () => { const inventory = activeInventory(); if (inventory) finishInventory(inventory); });
   root.querySelector('#test-sound').addEventListener('click', playSuccess);
   let torch = false;
   root.querySelector('#torch').addEventListener('click', async event => {
